@@ -1,0 +1,83 @@
+name: Xiaomi annibale 6.6.57 test build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/xiaomi-annibale-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xiaomi-annibale-test-build
+  cancel-in-progress: false
+
+jobs:
+  build-annibale:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Check runner
+        run: |
+          df -h
+          free -h
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libelf-dev libncurses-dev libssl-dev lz4 openjdk-17-jdk python3 python-is-python3 rsync unzip zip zstd
+
+      - name: Install repo tool
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod a+x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Sync Android 15 GKI build environment
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/kernel-platform"
+          cd "$GITHUB_WORKSPACE/kernel-platform"
+          repo init -u https://android.googlesource.com/kernel/manifest -b common-android15-6.6-2026-01 --depth=1
+          repo sync -c -j2 --no-clone-bundle --no-tags
+
+      - name: Place Xiaomi annibale source in msm-kernel workspace
+        working-directory: kernel-platform
+        run: |
+          git clone --depth=1 --branch annibale-w-oss https://github.com/MiCode/Xiaomi_Kernel_OpenSource.git msm-kernel
+          test -f msm-kernel/annibale.bzl
+          test -f msm-kernel/BUILD.bazel
+          grep -q 'target_name = "annibale"' msm-kernel/annibale.bzl
+          grep -q '6.6.57' msm-kernel/Makefile
+          git -C msm-kernel rev-parse HEAD | tee "$GITHUB_WORKSPACE/xiaomi-commit.txt"
+
+      - name: Build Xiaomi annibale performance variant
+        working-directory: kernel-platform
+        env:
+          DIST_DIR: ${{ github.workspace }}/xiaomi-dist
+        run: |
+          mkdir -p "$DIST_DIR"
+          tools/bazel run //msm-kernel:annibale_perf_dist -- --dist_dir="$DIST_DIR"
+
+      - name: Validate and label test output
+        run: |
+          find xiaomi-dist -maxdepth 3 -type f -printf '%P %s bytes\n' | sort | tee xiaomi-dist-manifest.txt
+          test -n "$(find xiaomi-dist -type f \( -name 'Image' -o -name 'Image.gz' -o -name 'Image.lz4' \) -print -quit)"
+          cat > xiaomi-dist/BUILD-NOTES.txt <<'EOF'
+          TEST BUILD ONLY — XIAOMI ANNIBALE PERFORMANCE VARIANT
+          Kernel source: MiCode/Xiaomi_Kernel_OpenSource, annibale-w-oss.
+          This is a build experiment against the selected Android 15 ACK manifest.
+          It is not approved for flashing: exact stock source ancestry and module ABI/KMI
+          compatibility with the user's OS4.0.2.0.XPKEUXM firmware have not been signed off.
+          KernelSU built-in and SUSFS patches are not included in this baseline test.
+          EOF
+          cp xiaomi-commit.txt xiaomi-dist/
+
+      - name: Upload Xiaomi test artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: xiaomi-annibale-6.6.57-test
+          path: |
+            xiaomi-dist/**
+            xiaomi-dist-manifest.txt
+          if-no-files-found: error
+          retention-days: 14
