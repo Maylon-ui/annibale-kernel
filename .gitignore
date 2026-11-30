@@ -1,0 +1,17 @@
+out/
+bazel-*
+bazel-bin/
+bazel-out/
+bazel-testlogs/
+*.img
+*.zip
+*.ko
+*.o
+*.a
+*.so
+*.dtb
+*.dtbo
+*.map
+*.symvers
+Module.symvers
+modules.order
