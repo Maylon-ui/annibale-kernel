@@ -1,0 +1,119 @@
+name: Annibale GKI 6.6.118 device build (ABI baseline)
+
+on:
+  push:
+    branches: [annibale-gki-device-test]
+    paths:
+      - ".github/workflows/annibale-gki-device-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: annibale-gki-device-test
+  cancel-in-progress: false
+
+jobs:
+  build-annibale:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Check runner
+        run: |
+          df -h
+          free -h
+
+      - name: Install build dependencies and repo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libelf-dev libncurses-dev libssl-dev lz4 openjdk-17-jdk python3 python-is-python3 rsync unzip zip zstd
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod a+x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Sync Android 15 GKI 6.6 build environment
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/android-kernel"
+          cd "$GITHUB_WORKSPACE/android-kernel"
+          repo init -u https://android.googlesource.com/kernel/manifest -b common-android15-6.6-2026-01 --depth=1
+          repo sync -c -j2 --no-clone-bundle --no-tags
+
+      - name: Pin Android Common revision
+        working-directory: android-kernel
+        run: |
+          git -C common rev-parse HEAD | tee "$GITHUB_WORKSPACE/common-commit.txt"
+          git -C common describe --tags --always || true
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)[[:space:]]*=' common/Makefile
+          test "$(grep -E '^SUBLEVEL[[:space:]]*=' common/Makefile | awk '{print $3}')" = "118"
+
+      - name: Fetch Xiaomi annibale device integration
+        working-directory: android-kernel
+        run: |
+          git clone --depth=1 --branch annibale-w-oss https://github.com/android-kernels/xiaomi-annibale-w-oss.git msm-kernel
+          git -C msm-kernel rev-parse HEAD | tee "$GITHUB_WORKSPACE/xiaomi-commit.txt"
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)[[:space:]]*=' msm-kernel/Makefile
+          test -f msm-kernel/annibale.bzl
+          test -f msm-kernel/build.config.msm.annibale
+          test -f msm-kernel/build.config.msm.sun
+          test -f msm-kernel/arch/arm64/configs/vendor/annibale_perf.config
+          grep -q '6.6.57' msm-kernel/Makefile
+
+      - name: Register the annibale Kleaf targets
+        working-directory: android-kernel
+        run: |
+          grep -q 'load(":annibale.bzl", "define_annibale")' msm-kernel/BUILD.bazel || sed -i '1i load(":annibale.bzl", "define_annibale")' msm-kernel/BUILD.bazel
+          grep -q '^define_annibale()$' msm-kernel/BUILD.bazel || printf '\n# POCO F8 Pro / Redmi K90 device targets\ndefine_annibale()\n' >> msm-kernel/BUILD.bazel
+          tools/bazel query //msm-kernel:annibale_perf_dist
+
+      - name: Check SUSFS patch applicability (dry run only)
+        working-directory: android-kernel
+        continue-on-error: true
+        run: |
+          git clone --depth=1 --branch gki-android15-6.6 https://github.com/deepongi-labs/susfs4ksu.git susfs
+          cp susfs/kernel_patches/fs/susfs.c common/fs/
+          cp susfs/kernel_patches/include/linux/susfs.h common/include/linux/
+          cp susfs/kernel_patches/include/linux/susfs_def.h common/include/linux/
+          if git -C common apply --check "$GITHUB_WORKSPACE/android-kernel/susfs/kernel_patches/50_add_susfs_in_gki-android15-6.6.patch"; then
+            echo "SUSFS_KERNEL_PATCH_CHECK=PASS" | tee "$GITHUB_WORKSPACE/susfs-patch-check.txt"
+          else
+            echo "SUSFS_KERNEL_PATCH_CHECK=FAIL" | tee "$GITHUB_WORKSPACE/susfs-patch-check.txt"
+          fi
+
+      - name: Build annibale performance GKI target
+        working-directory: android-kernel
+        env:
+          DIST_DIR: ${{ github.workspace }}/annibale-dist
+        run: |
+          mkdir -p "$DIST_DIR"
+          tools/bazel run //msm-kernel:annibale_perf_dist -- --dist_dir="$DIST_DIR"
+
+      - name: Record build and ABI baseline
+        working-directory: android-kernel
+        run: |
+          {
+            echo "DEVICE=POCO F8 Pro / Redmi K90 (annibale)"
+            echo "FIRMWARE=OS4.0.2.0.XPKEUXM"
+            echo "RUNTIME_KERNEL=6.6.118-android15-8-g0908354dac1b-ab16143355-4k"
+            echo "ANDROID_COMMON_COMMIT=$(cat "$GITHUB_WORKSPACE/common-commit.txt")"
+            echo "XIAOMI_DEVICE_SOURCE_COMMIT=$(cat "$GITHUB_WORKSPACE/xiaomi-commit.txt")"
+            echo "TARGET=//msm-kernel:annibale_perf_dist"
+            echo
+            echo "Output files:"
+            find "$GITHUB_WORKSPACE/annibale-dist" -maxdepth 4 -type f -printf '%P %s bytes\n' | sort
+          } | tee "$GITHUB_WORKSPACE/annibale-build-report.txt"
+          find "$GITHUB_WORKSPACE/annibale-dist" -type f -name 'Module.symvers' -print -quit | grep -q .
+
+      - name: Upload non-flashable ABI test artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: annibale-gki-6.6.118-abi-baseline
+          path: |
+            annibale-dist/**
+            common-commit.txt
+            xiaomi-commit.txt
+            annibale-build-report.txt
+            susfs-patch-check.txt
+          if-no-files-found: error
+          retention-days: 14
