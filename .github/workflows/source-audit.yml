@@ -20,11 +20,36 @@ jobs:
           git clone --depth=1 --filter=blob:none --sparse --branch android15-6.6-2026-01_r1 https://android.googlesource.com/kernel/common ack
           git -C ack sparse-checkout set --no-cone Makefile
           {
-            echo "## Android Common Kernel"
+            echo "## Android Common Kernel release baseline"
             echo "Requested tag: android15-6.6-2026-01_r1"
             echo "Resolved commit: $(git -C ack rev-parse HEAD)"
             grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)[[:space:]]*=' ack/Makefile
           } | tee -a source-audit-report.txt
+
+      - name: Resolve exact commit reported by the stock kernel
+        shell: bash
+        run: |
+          set -uo pipefail
+          TARGET=0908354dac1b
+          {
+            echo
+            echo "## Exact stock kernel commit lookup"
+            echo "Target from uname: $TARGET"
+          } | tee -a source-audit-report.txt
+          if git -C ack fetch --depth=1 origin "$TARGET" 2>&1 | tee /tmp/fetch-stock-commit.log; then
+            if git -C ack cat-file -e "${TARGET}^{commit}" 2>/dev/null; then
+              git -C ack checkout --detach "$TARGET"
+              echo "Fetch status: FOUND" | tee -a source-audit-report.txt
+              echo "Resolved commit: $(git -C ack rev-parse HEAD)" | tee -a source-audit-report.txt
+              grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)[[:space:]]*=' ack/Makefile | tee -a source-audit-report.txt
+            else
+              echo "Fetch status: fetched ref but target is not a commit" | tee -a source-audit-report.txt
+            fi
+          else
+            echo "Fetch status: NOT_FETCHABLE_BY_ABBREVIATED_SHA" | tee -a source-audit-report.txt
+            echo "This does not prove the commit is absent; the server may disallow fetching an unadvertised SHA." | tee -a source-audit-report.txt
+            sed 's/^/  /' /tmp/fetch-stock-commit.log | tee -a source-audit-report.txt
+          fi
 
       - name: Inspect Xiaomi annibale device source branch
         shell: bash
