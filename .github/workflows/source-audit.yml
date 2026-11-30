@@ -1,0 +1,54 @@
+name: Compare public kernel source baselines
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Inspect Android Common Kernel 6.6.118 release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth=1 --filter=blob:none --sparse --branch android15-6.6-2026-01_r1 https://android.googlesource.com/kernel/common ack
+          git -C ack sparse-checkout set Makefile
+          {
+            echo "## Android Common Kernel"
+            echo "Requested tag: android15-6.6-2026-01_r1"
+            echo "Resolved commit: $(git -C ack rev-parse HEAD)"
+            grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)[[:space:]]*=' ack/Makefile
+          } | tee -a source-audit-report.txt
+
+      - name: Inspect Xiaomi annibale device source branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth=1 --filter=blob:none --sparse --branch annibale-w-oss https://github.com/MiCode/Xiaomi_Kernel_OpenSource.git xiaomi
+          git -C xiaomi sparse-checkout set Makefile build.config.msm.annibale msm-kernel/build.config.msm.sun
+          {
+            echo
+            echo "## Xiaomi annibale-w-oss"
+            echo "Resolved commit: $(git -C xiaomi rev-parse HEAD)"
+            grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)[[:space:]]*=' xiaomi/Makefile
+            echo
+            echo "### Device build config"
+            cat xiaomi/build.config.msm.annibale
+            echo
+            echo "### Inherited sun config key settings"
+            grep -E '^(BOOT_IMAGE_HEADER_VERSION|PAGE_SIZE|BUILD_VENDOR_DLKM|PREPARE_SYSTEM_DLKM|TRIM_UNUSED_MODULES|BUILD_INIT_BOOT_IMG)' xiaomi/msm-kernel/build.config.msm.sun || true
+          } | tee -a source-audit-report.txt
+
+      - name: Upload source audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: annibale-source-audit
+          path: source-audit-report.txt
+          if-no-files-found: warn
