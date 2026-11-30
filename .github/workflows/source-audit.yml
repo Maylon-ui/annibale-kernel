@@ -18,7 +18,7 @@ jobs:
         run: |
           set -euo pipefail
           git clone --depth=1 --filter=blob:none --sparse --branch android15-6.6-2026-01_r1 https://android.googlesource.com/kernel/common ack
-          git -C ack sparse-checkout set Makefile
+          git -C ack sparse-checkout set --no-cone Makefile
           {
             echo "## Android Common Kernel"
             echo "Requested tag: android15-6.6-2026-01_r1"
@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           git clone --depth=1 --filter=blob:none --sparse --branch annibale-w-oss https://github.com/MiCode/Xiaomi_Kernel_OpenSource.git xiaomi
-          git -C xiaomi sparse-checkout set Makefile build.config.msm.annibale msm-kernel/build.config.msm.sun
+          git -C xiaomi sparse-checkout set --no-cone Makefile build.config.msm.annibale msm-kernel/build.config.msm.sun
           {
             echo
             echo "## Xiaomi annibale-w-oss"
