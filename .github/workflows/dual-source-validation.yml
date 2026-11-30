@@ -1,0 +1,69 @@
+name: Dual kernel source validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      include_xiaomi:
+        description: "Validate Xiaomi annibale 6.6.57 source"
+        required: true
+        default: true
+        type: boolean
+      include_ack:
+        description: "Validate ACK 6.6.118 source"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  xiaomi-source:
+    if: ${{ inputs.include_xiaomi }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone Xiaomi annibale source
+        run: |
+          git clone --depth=1 --branch annibale-w-oss https://github.com/MiCode/Xiaomi_Kernel_OpenSource.git xiaomi
+          {
+            echo "PROFILE=xiaomi-annibale"
+            echo "REF=annibale-w-oss"
+            echo "COMMIT=$(git -C xiaomi rev-parse HEAD)"
+            grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)[[:space:]]*=' xiaomi/Makefile
+            echo
+            sed -n '1,180p' xiaomi/build.config.msm.annibale
+            grep -nE 'BUILD_VENDOR_DLKM|BOOT_IMAGE_HEADER_VERSION|PAGE_SIZE' xiaomi/msm-kernel/build.config.msm.sun || true
+            echo "Metadata validation only; no kernel image is built."
+          } | tee xiaomi-source-report.txt
+          grep -q '^VERSION[[:space:]]*=[[:space:]]*6' xiaomi/Makefile
+          grep -q '^PATCHLEVEL[[:space:]]*=[[:space:]]*6' xiaomi/Makefile
+          grep -q '^SUBLEVEL[[:space:]]*=[[:space:]]*57' xiaomi/Makefile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xiaomi-6.6.57-source-report
+          path: xiaomi-source-report.txt
+
+  ack-source:
+    if: ${{ inputs.include_ack }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone Android Common Kernel 6.6.118
+        run: |
+          git clone --depth=1 --branch android15-6.6-2026-01_r1 https://android.googlesource.com/kernel/common ack
+          {
+            echo "PROFILE=ack-6.6.118"
+            echo "REF=android15-6.6-2026-01_r1"
+            echo "COMMIT=$(git -C ack rev-parse HEAD)"
+            grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)[[:space:]]*=' ack/Makefile
+            echo "ACK is not the complete Xiaomi device tree; vendor integration and ABI/KMI remain unverified."
+            echo "Metadata validation only; no kernel image is built."
+          } | tee ack-source-report.txt
+          grep -q '^VERSION[[:space:]]*=[[:space:]]*6' ack/Makefile
+          grep -q '^PATCHLEVEL[[:space:]]*=[[:space:]]*6' ack/Makefile
+          grep -q '^SUBLEVEL[[:space:]]*=[[:space:]]*118' ack/Makefile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ack-6.6.118-source-report
+          path: ack-source-report.txt
