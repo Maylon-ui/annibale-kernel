@@ -1,0 +1,77 @@
+name: Kernel source preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_url:
+        description: "Kernel source Git URL (optional; leave empty for metadata-only report)"
+        required: false
+        type: string
+      source_ref:
+        description: "Exact branch, tag, or commit to inspect (required when source_url is set)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Prepare report
+        shell: bash
+        run: |
+          {
+            echo "POCO F8 Pro kernel preflight"
+            echo "Date (UTC): $(date -u +%FT%TZ)"
+            echo "Target device: annibale"
+            echo "Reported running kernel: 6.6.118-android15-8-g0908354dac1b-ab16143355-4k"
+            echo "Expected architecture: arm64"
+            echo "Expected page size: 4096"
+            echo
+          } | tee preflight-report.txt
+
+      - name: Validate source inputs
+        if: ${{ inputs.source_url != '' || inputs.source_ref != '' }}
+        shell: bash
+        env:
+          SOURCE_URL: ${{ inputs.source_url }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          if [[ -z "$SOURCE_URL" || -z "$SOURCE_REF" ]]; then
+            echo "ERROR: source_url and source_ref must both be provided." | tee -a preflight-report.txt
+            exit 1
+          fi
+          git clone --no-checkout "$SOURCE_URL" source
+          git -C source fetch --depth=1 origin "$SOURCE_REF"
+          git -C source checkout --detach FETCH_HEAD
+          {
+            echo "Source URL: $SOURCE_URL"
+            echo "Requested ref: $SOURCE_REF"
+            echo "Resolved commit: $(git -C source rev-parse HEAD)"
+            echo "Top-level Makefile version fields:"
+            grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)\\s*=' source/Makefile || true
+          } | tee -a preflight-report.txt
+          bash scripts/check-source-version.sh source/Makefile | tee -a preflight-report.txt
+
+      - name: Metadata-only notice
+        if: ${{ inputs.source_url == '' && inputs.source_ref == '' }}
+        run: |
+          {
+            echo "No source URL/ref supplied."
+            echo "No source was cloned and no compilation was attempted."
+            echo "Known caution: previously inspected Xiaomi annibale-w-oss source reports Linux 6.6.57,"
+            echo "whereas the target device reports 6.6.118. Confirm an exact matching source first."
+          } | tee -a preflight-report.txt
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: annibale-kernel-preflight-report
+          path: preflight-report.txt
+          if-no-files-found: warn
