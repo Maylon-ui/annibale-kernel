@@ -1,4 +1,4 @@
-name: Build GKI 6.6.118 SUSFS (android15-8)
+name: Build GKI 6.6.118 SUSFS
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ jobs:
       - name: Sync common-android15-6.6
         run: git config --global user.name "builder" && git config --global user.email "builder@local" && mkdir -p ~/gki && cd ~/gki && repo init -u https://android.googlesource.com/kernel/manifest -b common-android15-6.6 --depth=1 && repo sync -c -j$(nproc) --no-tags --optimized-fetch
 
-      - name: Checkout tag if available
+      - name: Checkout android15-6.6.118 tag if available
         run: cd ~/gki/common && (git fetch --depth=1 https://android.googlesource.com/kernel/common refs/tags/android15-6.6.118 && git checkout FETCH_HEAD) || true
 
       - name: Apply SUSFS patches
