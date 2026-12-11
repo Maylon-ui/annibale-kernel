@@ -34,8 +34,8 @@ jobs:
           cp ~/susfs4ksu/kernel_patches/include/linux/* include/linux/
           patch -p1 --forward < "$PATCH_FILE"
 
-            - name: Update defconfig and KMI exports
-          run: |
+      - name: Update defconfig and KMI exports
+        run: |
           cd ~/gki/common
           grep -rnE "config (KSU|KSU_SUSFS)" fs/ include/linux/ init/ kernel/ security/ 2>/dev/null || true
           CFG="arch/arm64/configs/gki_defconfig"
@@ -59,7 +59,6 @@ jobs:
           cp ~/gki/out/cache/*/common/defconfig ~/gki/common/arch/arm64/configs/gki_defconfig 2>/dev/null || true
           cd ~/gki/common && rm -f android/abi_gki_protected_exports_* || true
 
-
       - name: Build Image with Bazel
         run: cd ~/gki && tools/bazel build --config=fast //common:kernel_aarch64_dist
 
@@ -68,4 +67,3 @@ jobs:
         with:
           name: gki-6.6.118-susfs-Image
           path: ~/gki/bazel-bin/common/kernel_aarch64_dist/Image
-          
