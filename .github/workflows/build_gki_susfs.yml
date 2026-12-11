@@ -34,9 +34,10 @@ jobs:
           cp ~/susfs4ksu/kernel_patches/include/linux/* include/linux/
           patch -p1 --forward < "$PATCH_FILE"
 
-      - name: Update defconfig and KMI exports
-        run: |
+            - name: Update defconfig and KMI exports
+          run: |
           cd ~/gki/common
+          grep -rnE "config (KSU|KSU_SUSFS)" fs/ include/linux/ init/ kernel/ security/ 2>/dev/null || true
           CFG="arch/arm64/configs/gki_defconfig"
           printf '%s\n' \
             "CONFIG_KSU_SUSFS=y" \
@@ -53,7 +54,11 @@ jobs:
             "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y" \
             "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" \
             "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y" >> "$CFG"
-          rm -f android/abi_gki_protected_exports_* || true
+          cd ~/gki
+          tools/bazel run --config=fast //common:kernel_aarch64_config -- savedefconfig || true
+          cp ~/gki/out/cache/*/common/defconfig ~/gki/common/arch/arm64/configs/gki_defconfig 2>/dev/null || true
+          cd ~/gki/common && rm -f android/abi_gki_protected_exports_* || true
+
 
       - name: Build Image with Bazel
         run: cd ~/gki && tools/bazel build --config=fast //common:kernel_aarch64_dist
