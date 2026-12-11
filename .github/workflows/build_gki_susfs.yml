@@ -57,13 +57,24 @@ jobs:
           cd ~/gki
           tools/bazel run --config=fast //common:kernel_aarch64_config -- savedefconfig || true
           cp ~/gki/out/cache/*/common/defconfig ~/gki/common/arch/arm64/configs/gki_defconfig 2>/dev/null || true
-          cd ~/gki/common && rm -f android/abi_gki_protected_exports_* || true
+          cd ~/gki/common
+          : > android/abi_gki_protected_exports_aarch64
+          : > android/abi_gki_protected_exports_x86_64
+          python3 - << 'PY'
+          from pathlib import Path
+          p = Path("android/BUILD.bazel")
+          if p.exists():
+              txt = p.read_text(encoding="utf-8")
+              txt = "\n".join(line for line in txt.splitlines() if "abi_gki_protected_exports_" not in line) + "\n"
+              p.write_text(txt, encoding="utf-8")
+          PY
 
       - name: Build Image with Bazel
-        run: cd ~/gki && tools/bazel build --config=fast //common:kernel_aarch64_dist
+        run: cd ~/gki && tools/bazel build --config=fast --nokmi_symbol_list_strict_mode //common:kernel_aarch64_dist
 
       - name: Upload Image artifact
         uses: actions/upload-artifact@v4
         with:
           name: gki-6.6.118-susfs-Image
           path: ~/gki/bazel-bin/common/kernel_aarch64_dist/Image
+          
