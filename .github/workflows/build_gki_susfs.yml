@@ -24,11 +24,15 @@ jobs:
 
       - name: Apply SUSFS patches
         run: |
+          rm -rf ~/susfs4ksu
           git clone --depth=1 -b gki-android15-6.6 https://gitlab.com/simonpunk/susfs4ksu.git ~/susfs4ksu
+          ls -la ~/susfs4ksu/kernel_patches/
+          PATCH_FILE=$(find ~/susfs4ksu/kernel_patches -maxdepth 1 -name "50_add_susfs_in_*.patch" | head -n 1)
+          test -n "$PATCH_FILE"
           cd ~/gki/common
           cp ~/susfs4ksu/kernel_patches/fs/* fs/
           cp ~/susfs4ksu/kernel_patches/include/linux/* include/linux/
-          patch -p1 --forward < ~/susfs4ksu/kernel_patches/50_add_susfs_in_kernel-gki-android15-6.6.patch
+          patch -p1 --forward < "$PATCH_FILE"
 
       - name: Update defconfig and KMI exports
         run: |
@@ -59,3 +63,4 @@ jobs:
         with:
           name: gki-6.6.118-susfs-Image
           path: ~/gki/bazel-bin/common/kernel_aarch64_dist/Image
+          
