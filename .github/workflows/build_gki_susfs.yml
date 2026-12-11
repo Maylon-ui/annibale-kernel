@@ -70,11 +70,14 @@ jobs:
           PY
 
       - name: Build Image with Bazel
-        run: cd ~/gki && tools/bazel build --config=fast --nokmi_symbol_list_strict_mode //common:kernel_aarch64_dist
+        run: |
+          cd ~/gki
+          tools/bazel build --config=fast --nokmi_symbol_list_strict_mode //common:kernel_aarch64_dist
+          ls -la ~/gki/bazel-bin/common/ || true
+          find ~/gki/bazel-bin/common -name "Image*" -maxdepth 4 2>/dev/null || true
 
       - name: Upload Image artifact
         uses: actions/upload-artifact@v4
         with:
           name: gki-6.6.118-susfs-Image
-          path: ~/gki/bazel-bin/common/kernel_aarch64_dist/Image
-          
+          path: ~/gki/bazel-bin/common/**/Image
