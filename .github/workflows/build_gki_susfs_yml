@@ -7,37 +7,22 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Free disk space on runner
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo apt-get clean
-          df -h
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && sudo apt-get clean && df -h
 
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y git curl python3 rsync lz4 bc bison flex libssl-dev libelf-dev
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y git curl python3 rsync lz4 bc bison flex libssl-dev libelf-dev
 
-      - name: Install repo tool
-        run: |
-          mkdir -p ~/bin
-          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo
-          chmod +x ~/bin/repo
-          echo "$HOME/bin" >> $GITHUB_PATH
+      - name: Install repo
+        run: mkdir -p ~/bin && curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo && echo "$HOME/bin" >> $GITHUB_PATH
 
-      - name: Sync GKI common-android15-6.6
-        run: |
-          git config --global user.name "builder"
-          git config --global user.email "builder@local"
-          mkdir -p ~/gki && cd ~/gki
-          repo init -u https://android.googlesource.com/kernel/manifest -b common-android15-6.6 --depth=1
-          repo sync -c -j$(nproc) --no-tags --optimized-fetch
-          cd ~/gki/common
-          if git fetch --depth=1 https://android.googlesource.com/kernel/common refs/tags/android15-6.6.118 2>/dev/null; then
-            git checkout FETCH_HEAD
-          fi
+      - name: Sync common-android15-6.6
+        run: git config --global user.name "builder" && git config --global user.email "builder@local" && mkdir -p ~/gki && cd ~/gki && repo init -u https://android.googlesource.com/kernel/manifest -b common-android15-6.6 --depth=1 && repo sync -c -j$(nproc) --no-tags --optimized-fetch
 
-      - name: Apply SUSFS patches (gki-android15-6.6)
+      - name: Checkout tag if available
+        run: cd ~/gki/common && (git fetch --depth=1 https://android.googlesource.com/kernel/common refs/tags/android15-6.6.118 && git checkout FETCH_HEAD) || true
+
+      - name: Apply SUSFS patches
         run: |
           git clone --depth=1 -b gki-android15-6.6 https://gitlab.com/simonpunk/susfs4ksu.git ~/susfs4ksu
           cd ~/gki/common
@@ -45,33 +30,32 @@ jobs:
           cp ~/susfs4ksu/kernel_patches/include/linux/* include/linux/
           patch -p1 --forward < ~/susfs4ksu/kernel_patches/50_add_susfs_in_kernel-gki-android15-6.6.patch
 
-          cat << 'EOF' >> arch/arm64/configs/gki_defconfig
-          CONFIG_KSU_SUSFS=y
-          CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y
-          CONFIG_KSU_SUSFS_SUS_PATH=y
-          CONFIG_KSU_SUSFS_SUS_MOUNT=y
-          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y
-          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y
-          CONFIG_KSU_SUSFS_SUS_KSTAT=y
-          CONFIG_KSU_SUSFS_TRY_UMOUNT=y
-          CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y
-          CONFIG_KSU_SUSFS_SPOOF_UNAME=y
-          CONFIG_KSU_SUSFS_ENABLE_LOG=y
-          CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
-          CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
-          CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
-          EOF
-
+      - name: Update defconfig and KMI exports
+        run: |
+          cd ~/gki/common
+          CFG="arch/arm64/configs/gki_defconfig"
+          printf '%s\n' \
+            "CONFIG_KSU_SUSFS=y" \
+            "CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y" \
+            "CONFIG_KSU_SUSFS_SUS_PATH=y" \
+            "CONFIG_KSU_SUSFS_SUS_MOUNT=y" \
+            "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y" \
+            "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y" \
+            "CONFIG_KSU_SUSFS_SUS_KSTAT=y" \
+            "CONFIG_KSU_SUSFS_TRY_UMOUNT=y" \
+            "CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y" \
+            "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" \
+            "CONFIG_KSU_SUSFS_ENABLE_LOG=y" \
+            "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y" \
+            "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" \
+            "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y" >> "$CFG"
           rm -f android/abi_gki_protected_exports_* || true
 
-      - name: Build kernel Image with Bazel
-        run: |
-          cd ~/gki
-          tools/bazel build --config=fast //common:kernel_aarch64_dist
+      - name: Build Image with Bazel
+        run: cd ~/gki && tools/bazel build --config=fast //common:kernel_aarch64_dist
 
       - name: Upload Image artifact
         uses: actions/upload-artifact@v4
         with:
           name: gki-6.6.118-susfs-Image
           path: ~/gki/bazel-bin/common/kernel_aarch64_dist/Image
-          
